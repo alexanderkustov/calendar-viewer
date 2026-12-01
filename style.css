@@ -240,7 +240,8 @@ body {
   color: var(--muted);
   margin-left: auto;
   order: 2;
-  white-space: nowrap;
+  white-space: pre-line;
+  line-height: 1.6;
 }
 
 /* ── Main ───────────────────────────────────────────────────────────────── */
@@ -464,6 +465,10 @@ body {
   gap: 0.6rem;
   margin-bottom: 0.75rem;
   padding-left: var(--grid-date-col);
+}
+
+.calendar-scroll-hint {
+  display: none;
 }
 
 .month-name {
@@ -1132,12 +1137,20 @@ body {
     margin-left: 0;
     order: 4;
     text-align: left;
-    white-space: normal;
   }
 
   .month-heading {
     margin-bottom: 0.7rem;
     padding-bottom: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .calendar-scroll-hint {
+    display: block;
+    font-family: 'Jost', sans-serif;
+    font-size: 0.75rem;
+    color: var(--muted);
+    letter-spacing: normal;
   }
 
   .month-title {
@@ -1161,7 +1174,7 @@ body {
 @media (max-width: 600px) {
   :root {
     --grid-date-col: 48px;
-    --calendar-col-min: 108px;
+    --calendar-col-min: 144px;
     --touch-target: 44px;
   }
 
@@ -1193,7 +1206,7 @@ body {
   }
 
   .cal-toggle .toggle-name {
-    font-size: 0.62rem;
+    font-size: 0.8rem;
   }
 
   .load-more-btn {
@@ -1205,39 +1218,46 @@ body {
   }
 
   .cal-header-cell {
-    min-height: 54px;
-    font-size: 0.66rem;
-    padding: 0.6rem 0.3rem;
+    min-height: 72px;
+    font-size: 0.85rem;
+    padding: 0.65rem 0.4rem;
   }
 
   .cal-header-meta {
-    font-size: 0.5rem;
+    font-size: 0.72rem;
   }
 
   .date-cell {
-    font-size: 1.05rem;
-    padding-top: 0.5rem;
+    font-size: 1.3rem;
+    padding-top: 0.6rem;
   }
 
   .date-cell .dow-label {
-    font-size: 0.56rem;
+    font-size: 0.7rem;
   }
 
   .booking-row {
-    min-height: 44px;
+    min-height: 56px;
   }
 
   .booking-cell {
     padding: 0.16rem;
   }
 
-  /* Bars carry no text on phones; tap a bar for details */
   .seg-text {
-    display: none;
+    font-size: 0.7rem;
+    padding: 0;
+    letter-spacing: normal;
+  }
+
+  .ci-badge {
+    width: 20px;
+    height: 20px;
+    font-size: 0.7rem;
   }
 
   .last-updated {
-    font-size: 0.6rem;
+    font-size: 0.8rem;
   }
 
   .tooltip {

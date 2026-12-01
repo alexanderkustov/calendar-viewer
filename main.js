@@ -3,7 +3,13 @@ const LOCALE = 'pt-PT';
 const MAX_DAYS_AHEAD = 180;
 const INITIAL_VISIBLE_MONTHS = 2;
 const LOAD_MORE_MONTHS = 1;
-const SNAPSHOT_STALE_AFTER_MS = 75 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const MINUTES_PER_HOUR = 60;
+// Match the refresh workflow's "17 */3 * * *" UTC schedule.
+const SYNC_INTERVAL_HOURS = 3;
+const SYNC_MINUTE_UTC = 17;
+const SYNC_GRACE_MINUTES = 15;
+const SNAPSHOT_STALE_AFTER_MS = (SYNC_INTERVAL_HOURS * MINUTES_PER_HOUR + SYNC_GRACE_MINUTES) * MINUTE_MS;
 const AUTO_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const COPY_FEEDBACK_MS = 1800;
 const STATIC_DATA_DIR = 'data';
@@ -89,6 +95,8 @@ let visible = new Array(CALENDARS_META.length).fill(true); // toggle state
 let activeLocation = LOCATION_ROUTES[0]?.id || null;
 let visibleMonths = INITIAL_VISIBLE_MONTHS;
 let autoRefreshTimerId = null;
+let timingTimerId = null;
+let lastUpdateDetails = {};
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -107,6 +115,28 @@ function formatTimestamp(d) {
     minute: '2-digit',
     timeZoneName: 'short'
   });
+}
+function formatDuration(minutes) {
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  const remainder = minutes % MINUTES_PER_HOUR;
+  const parts = [];
+  if (hours) {
+    parts.push(`${hours} hora${hours === 1 ? '' : 's'}`);
+  }
+  if (remainder || !hours) {
+    parts.push(`${remainder} minuto${remainder === 1 ? '' : 's'}`);
+  }
+  return parts.join(' e ');
+}
+
+function nextSyncAt(now) {
+  const next = new Date(now);
+  next.setUTCMinutes(SYNC_MINUTE_UTC, 0, 0);
+  next.setUTCHours(Math.floor(next.getUTCHours() / SYNC_INTERVAL_HOURS) * SYNC_INTERVAL_HOURS);
+  if (next <= now) {
+    next.setUTCHours(next.getUTCHours() + SYNC_INTERVAL_HOURS);
+  }
+  return next;
 }
 function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 function bookingNights(ev) { return Math.max(1, Math.round((startOfDay(ev.end) - startOfDay(ev.start)) / 86400000)); }
@@ -437,7 +467,6 @@ async function loadAll() {
   setStatus('loading');
   const syncManifest = await fetchSyncManifest();
   const lastSyncAt = syncManifest?.generatedAt || null;
-  const snapshotIsStale = isSnapshotStale(lastSyncAt);
   const activeCalendars = calendarsForLocation(activeLocation);
   calData = new Array(CALENDARS_META.length).fill(null);
   calStatus = new Array(CALENDARS_META.length).fill('idle');
@@ -478,11 +507,11 @@ async function loadAll() {
   }
 
   setStatus('done');
-  updateLastUpdatedLabel({
+  lastUpdateDetails = {
     snapshotGeneratedAt: lastSyncAt,
-    snapshotIsStale,
     staleCalendars: syncManifest?.staleCalendars || []
-  });
+  };
+  updateLastUpdatedLabel(lastUpdateDetails);
   renderCalendar();
 }
 
@@ -517,8 +546,8 @@ async function fetchSyncManifest() {
 
 function updateLastUpdatedLabel({
   snapshotGeneratedAt = null,
-  snapshotIsStale = false,
-  staleCalendars = []
+  staleCalendars = [],
+  now = new Date()
 } = {}) {
   const label = document.getElementById('lastUpdated');
   if (!label) return;
@@ -526,16 +555,24 @@ function updateLastUpdatedLabel({
   const staleCount = Array.isArray(staleCalendars) ? staleCalendars.length : 0;
   const preservedSuffix = staleCount ? ` • ${staleCount} preservados` : '';
   const titleParts = [];
+  const snapshotIsStale = isSnapshotStale(snapshotGeneratedAt, now);
 
   if (snapshotGeneratedAt instanceof Date && !Number.isNaN(snapshotGeneratedAt.getTime())) {
-    label.textContent = `Última atualização: ${formatTimestamp(snapshotGeneratedAt)}${snapshotIsStale ? ' (desatualizado)' : ''}${preservedSuffix}`;
+    const elapsed = Math.max(0, Math.floor((now - snapshotGeneratedAt) / MINUTE_MS));
+    const lastUpdate = elapsed ? `há ${formatDuration(elapsed)}` : 'agora';
+    label.textContent = `Última atualização: ${lastUpdate}${snapshotIsStale ? ' (desatualizado)' : ''}${preservedSuffix}`;
     titleParts.push(`Última atualização do snapshot: ${formatTimestamp(snapshotGeneratedAt)}`);
   } else {
     label.textContent = staleCount ? `Última atualização: desconhecida${preservedSuffix}` : 'Última atualização: desconhecida';
   }
 
-  if (snapshotIsStale) {
-    titleParts.push('O snapshot estático é mais antigo do que a janela horária esperada para atualização.');
+  const nextUpdate = nextSyncAt(now);
+  const remaining = Math.ceil((nextUpdate - now) / MINUTE_MS);
+  label.textContent += `\nPróxima atualização em ${formatDuration(remaining)}`;
+  titleParts.push(`Próxima atualização prevista: ${formatTimestamp(nextUpdate)}. A publicação pode atrasar.`);
+
+  if (snapshotIsStale && snapshotGeneratedAt) {
+    titleParts.push('O snapshot estático é mais antigo do que a janela de atualização esperada.');
   }
 
   if (staleCount) {
@@ -546,11 +583,6 @@ function updateLastUpdatedLabel({
   }
 
   label.title = titleParts.join(' ');
-
-  if (!label.textContent) {
-    label.textContent = 'Última atualização: desconhecida';
-    return;
-  }
 }
 
 /**
@@ -562,6 +594,13 @@ function startAutoRefresh() {
   if (autoRefreshTimerId) {
     window.clearInterval(autoRefreshTimerId);
   }
+  if (timingTimerId) {
+    window.clearInterval(timingTimerId);
+  }
+
+  timingTimerId = window.setInterval(() => {
+    updateLastUpdatedLabel(lastUpdateDetails);
+  }, MINUTE_MS);
 
   autoRefreshTimerId = window.setInterval(() => {
     loadAll().catch((error) => {
@@ -765,6 +804,13 @@ function buildMonth(monthStart, today, rangeEnd, activeCalendars, keyboardBookin
   titleEl.setAttribute('aria-label', formatMonthAccessibleTitle(year, month));
   section.setAttribute('aria-labelledby', titleEl.id);
   heading.appendChild(titleEl);
+  if (activeCalendars.length > 1) {
+    const hint = document.createElement('p');
+    hint.className = 'calendar-scroll-hint';
+    hint.id = `${titleEl.id}-scroll`;
+    hint.textContent = 'Deslize para ver todas as propriedades';
+    heading.appendChild(hint);
+  }
   section.appendChild(heading);
 
   // ── Calendar grid card ───────────────────────────────────────────────────
@@ -774,6 +820,9 @@ function buildMonth(monthStart, today, rangeEnd, activeCalendars, keyboardBookin
   card.setAttribute('role', 'table');
   card.setAttribute('aria-labelledby', titleEl.id);
   card.setAttribute('aria-colcount', String(activeCalendars.length + 1));
+  if (activeCalendars.length > 1) {
+    card.setAttribute('aria-describedby', `${titleEl.id}-scroll`);
+  }
 
   // Count visible calendars for CSS Grid
   const visibleCount = activeCalendars.length;

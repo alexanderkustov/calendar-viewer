@@ -56,6 +56,7 @@ Then open:
 - Run `npm run sync:calendars` to refresh the committed snapshots manually.
 - The sync writes into a staged directory and swaps `data/` only after the full refresh succeeds.
 - If a source fails after retries, the previous snapshot is preserved and the failure is recorded in `data/manifest.json`.
+- The calendar shows time since the last snapshot and a minute-by-minute countdown to the next scheduled refresh (every 3 hours at :17 UTC). Publication may be delayed; open tabs check for new snapshots hourly.
 
 ## Deploy
 
@@ -65,6 +66,6 @@ GitHub Pages is deployed from the checked-in static files. The refresh workflow 
 
 - The generated `data/` files are public on GitHub Pages.
 - There is no production API or live proxy anymore.
-- On smaller screens, the month grid scrolls horizontally and booking blocks can be tapped to show stay details.
+- On smaller screens, the month grid uses larger labels and rows, with a swipe hint for additional properties. Dates stay visible while scrolling horizontally; tap bookings for stay details.
 - Each month exposes table semantics, and every stay has one keyboard-accessible details control.
 - The interface labels and dates are shown in Portuguese (`pt-PT`).
