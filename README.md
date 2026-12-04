@@ -7,6 +7,7 @@ A lightweight vanilla JavaScript calendar timeline viewer published as a static 
 - GitHub Actions runs `npm run sync:calendars` every 3 hours and deploys GitHub Pages in the same workflow.
 - `scripts/sync-static-data.js` fetches each remote iCal feed, converts it to `data/calendar-<id>.json`, and updates `data/calendars.json` plus `data/manifest.json`.
 - The browser only reads those generated JSON files.
+- The root calendar page caches its app shell and generated snapshots for offline use.
 - `server.js` is only a tiny local preview server for `npm start`.
 
 ## Files

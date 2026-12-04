@@ -12,6 +12,7 @@ const SYNC_GRACE_MINUTES = 15;
 const SNAPSHOT_STALE_AFTER_MS = (SYNC_INTERVAL_HOURS * MINUTES_PER_HOUR + SYNC_GRACE_MINUTES) * MINUTE_MS;
 const AUTO_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const COPY_FEEDBACK_MS = 1800;
+const LOAD_MORE_ROOT_MARGIN = '400px 0px';
 const STATIC_DATA_DIR = 'data';
 const APP_ROOT = document.documentElement.dataset.appRoot || '.';
 const APP_ROOT_URL = new URL(APP_ROOT.endsWith('/') ? APP_ROOT : `${APP_ROOT}/`, window.location.href);
@@ -94,6 +95,8 @@ let calStatus = new Array(CALENDARS_META.length).fill('idle');
 let visible = new Array(CALENDARS_META.length).fill(true); // toggle state
 let activeLocation = LOCATION_ROUTES[0]?.id || null;
 let visibleMonths = INITIAL_VISIBLE_MONTHS;
+let monthsToAnnounce = 0;
+let loadMoreObserver = null;
 let autoRefreshTimerId = null;
 let timingTimerId = null;
 let lastUpdateDetails = {};
@@ -357,6 +360,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   renderControls();
   document.getElementById('loadMoreBtn')?.addEventListener('click', loadMoreMonths);
+  document.getElementById('retryBtn')?.addEventListener('click', loadAll);
+  registerOfflineSupport();
   loadAll();
   startAutoRefresh();
 
@@ -500,8 +505,14 @@ async function loadAll() {
 
   if (errors.length) {
     const banner = document.getElementById('errorBanner');
+    const message = 'Não foi possível carregar alguns calendários. ' + errors.join(' | ');
+    const errorMessage = document.getElementById('errorMessage');
+    if (errorMessage) {
+      errorMessage.textContent = message;
+    } else {
+      banner.textContent = message;
+    }
     banner.hidden = false;
-    banner.textContent = 'Não foi possível carregar alguns calendários. Atualize a página dentro de alguns minutos. ' + errors.join(' | ');
   } else {
     document.getElementById('errorBanner').hidden = true;
   }
@@ -513,6 +524,7 @@ async function loadAll() {
   };
   updateLastUpdatedLabel(lastUpdateDetails);
   renderCalendar();
+  enableInfiniteScroll();
 }
 
 function setStatus(state) {
@@ -610,6 +622,11 @@ function startAutoRefresh() {
 }
 
 function renderControls() {
+  const pageTitle = document.getElementById('pageTitle');
+  if (pageTitle) {
+    pageTitle.textContent = `Calendário de estadias — ${activeLocationLabel()}`;
+  }
+
   renderTabs();
   renderToggles();
 }
@@ -721,21 +738,49 @@ function updateViewStatus(calendarCount, monthCount = 0) {
 
   if (!calendarCount) {
     status.textContent = 'Nenhum calendário visível.';
+    monthsToAnnounce = 0;
     return;
   }
 
-  status.textContent = `${calendarCount} ${calendarCount === 1 ? 'calendário visível' : 'calendários visíveis'} em ${monthCount} ${monthCount === 1 ? 'mês' : 'meses'}.`;
+  const visibleStatus = `${calendarCount} ${calendarCount === 1 ? 'calendário visível' : 'calendários visíveis'} em ${monthCount} ${monthCount === 1 ? 'mês' : 'meses'}.`;
+  const loadedStatus = monthsToAnnounce
+    ? ` Mais ${monthsToAnnounce} ${monthsToAnnounce === 1 ? 'mês carregado' : 'meses carregados'}.`
+    : '';
+  status.textContent = visibleStatus + loadedStatus;
+  monthsToAnnounce = 0;
 }
 
 function loadMoreMonths() {
+  monthsToAnnounce = LOAD_MORE_MONTHS;
   visibleMonths += LOAD_MORE_MONTHS;
   renderCalendar();
+}
+
+function enableInfiniteScroll() {
+  const sentinel = document.getElementById('loadMoreSentinel');
+  if (!sentinel || loadMoreObserver || !('IntersectionObserver' in window)) return;
+
+  loadMoreObserver = new IntersectionObserver((entries) => {
+    const loadMoreBtn = document.getElementById('loadMoreBtn');
+    if (loadMoreBtn?.style.display === 'none') return;
+    if (entries.some((entry) => entry.isIntersecting)) loadMoreMonths();
+  }, { rootMargin: LOAD_MORE_ROOT_MARGIN });
+
+  loadMoreObserver.observe(sentinel);
+}
+
+function registerOfflineSupport() {
+  if (PAGE_LOCATION_ID || !('serviceWorker' in navigator)) return;
+
+  navigator.serviceWorker.register(assetUrl('sw.js'), { scope: APP_ROOT_URL.pathname })
+    .catch((error) => console.error('Não foi possível ativar o modo offline:', error));
 }
 
 function syncLoadMoreButton(rangeEnd, hardLimit) {
   const btn = document.getElementById('loadMoreBtn');
   if (!btn) return;
-  btn.style.display = rangeEnd < hardLimit ? 'inline-flex' : 'none';
+  const canLoadMore = visibleCalendarsForLocation().length > 0 && rangeEnd < hardLimit;
+  btn.style.display = canLoadMore ? 'inline-flex' : 'none';
 }
 
 function addDayBadge(cell, className, text) {
@@ -1078,6 +1123,7 @@ function attachTooltipHandlers(target, ev, ci, { keyboardAccessible = false } = 
   if (keyboardAccessible) {
     const propertyName = CALENDARS_META[ci]?.name || 'Calendário';
     target.setAttribute('aria-label', `${propertyName}: ${bookingTitle(ev)}. Entrada ${fmtFull(ev.start)}, saída ${fmtFull(ev.end)}, ${nightsLabel(bookingNights(ev))}.`);
+    target.setAttribute('aria-describedby', tooltip.id);
     target.addEventListener('focus', () => {
       window.requestAnimationFrame(() => {
         if (document.activeElement === target && tooltip.dataset.pinned !== 'true') {

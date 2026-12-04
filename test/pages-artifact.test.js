@@ -11,6 +11,10 @@ const TODAY_STAGE_COMMANDS = [
   'cp -R today _site/',
   'cp -R rafael _site/'
 ];
+const OFFLINE_STAGE_COMMANDS = [
+  'cp sw.js _site/',
+  'cp manifest.webmanifest _site/'
+];
 const DEPLOY_WORKFLOWS = [
   '.github/workflows/deploy-pages.yml',
   '.github/workflows/refresh-calendars.yml'
@@ -27,6 +31,14 @@ for (const workflowPath of DEPLOY_WORKFLOWS) {
     const workflow = await fs.readFile(path.join(PROJECT_DIR, workflowPath), 'utf8');
 
     for (const command of TODAY_STAGE_COMMANDS) {
+      assert.ok(workflow.includes(command), `${workflowPath} omits ${command}`);
+    }
+  });
+
+  test(`${path.basename(workflowPath)} stages offline assets`, async () => {
+    const workflow = await fs.readFile(path.join(PROJECT_DIR, workflowPath), 'utf8');
+
+    for (const command of OFFLINE_STAGE_COMMANDS) {
       assert.ok(workflow.includes(command), `${workflowPath} omits ${command}`);
     }
   });
