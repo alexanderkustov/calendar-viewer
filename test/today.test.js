@@ -55,6 +55,12 @@ test('today route is served locally', () => {
   assert.doesNotMatch(response.body, /<h1[^>]*>Entradas e saídas<\/h1>/);
 });
 
+test('local preview disables HTTP storage for pages, assets and data', () => {
+  for (const route of ['/', '/today/', '/main.js', '/data/manifest.json']) {
+    assert.equal(requestRoute(route).headers['Cache-Control'], 'no-store', route);
+  }
+});
+
 test('rafael route redirects to its directory', () => {
   const response = requestRoute('/rafael');
 

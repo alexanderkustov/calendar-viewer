@@ -1,32 +1,21 @@
-const https = require("https");
-
-function fetchUrl(targetUrl) {
-  const sep = targetUrl.includes("?") ? "&" : "?";
-  const bustedUrl = `${targetUrl}${sep}_cb=${Date.now()}`;
-
-  return new Promise((resolve, reject) => {
-    https
-      .get(
-        bustedUrl,
-        {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (compatible; iCalFetcher/1.0)",
-          },
-        },
-        (res) => {
-          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            return fetchUrl(res.headers.location).then(resolve).catch(reject);
-          }
-
-          let data = "";
-          res.on("data", (chunk) => {
-            data += chunk;
-          });
-          res.on("end", () => resolve(data));
-        }
-      )
-      .on("error", reject);
+async function fetchUrl(targetUrl, { signal } = {}) {
+  const url = new URL(targetUrl);
+  url.searchParams.set("_cb", Date.now());
+  const response = await fetch(url, {
+    cache: "no-store",
+    headers: {
+      "User-Agent": "Mozilla/5.0 (compatible; iCalFetcher/1.0)",
+      "Cache-Control": "no-cache, no-store",
+    },
+    signal,
   });
+
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  return response.text();
 }
 
 function validateCalendarSnapshot(icsData) {

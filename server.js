@@ -73,6 +73,7 @@ const server = http.createServer((req, res) => {
   const rawPathname = requestUrl.pathname || "/";
   const pathname = normalizePathname(rawPathname);
 
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "X-Robots-Tag",
     "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, max-image-preview:none, max-snippet:0, max-video-preview:0"
@@ -110,6 +111,7 @@ const server = http.createServer((req, res) => {
     "/favicon.png": "favicon.png",
     "/style.css": "style.css",
     "/main.js": "main.js",
+    "/calendar-data.js": "calendar-data.js",
     "/sw.js": "sw.js",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/today.js": "today.js",

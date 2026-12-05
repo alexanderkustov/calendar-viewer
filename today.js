@@ -1,12 +1,10 @@
 const APP_TIME_ZONE = 'Europe/Lisbon';
 const DATE_KEY_LOCALE = 'en-CA';
 const DISPLAY_LOCALE = 'pt-PT';
-const STATIC_DATA_DIR = 'data';
 const BOOKING_SUFFIX = /\s+booking$/i;
 const ENTRY_LABEL = 'Entrada';
 const EXIT_LABEL = 'Saída';
 const TOMORROW_DAY_OFFSET = 1;
-const CONFIG_MESSAGES_PATH = 'airbnb-messages.json';
 const LINK_TARGET_BLANK = '_blank';
 const LINK_REL_EXTERNAL = 'noopener noreferrer';
 const STAY_GROUP_RAFAEL = 'rafael';
@@ -20,6 +18,11 @@ const DATE_LABEL_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   day: 'numeric',
   month: 'long',
   year: 'numeric',
+  timeZone: APP_TIME_ZONE
+});
+const SYNC_LABEL_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+  dateStyle: 'short',
+  timeStyle: 'short',
   timeZone: APP_TIME_ZONE
 });
 
@@ -117,32 +120,6 @@ function activitiesForDate(events, targetDateKey) {
   return [ENTRY_LABEL, EXIT_LABEL].filter((label) => activities.has(label));
 }
 
-function assetUrl(relativePath) {
-  const appRoot = document.documentElement.dataset.appRoot || '.';
-  const normalizedRoot = appRoot.endsWith('/') ? appRoot : `${appRoot}/`;
-  const appRootUrl = new URL(normalizedRoot, window.location.href);
-
-  return new URL(relativePath, appRootUrl).toString();
-}
-
-async function fetchJson(relativePath, cacheKey) {
-  const response = await fetch(`${assetUrl(relativePath)}?_cb=${cacheKey}`, { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-
-  return response.json();
-}
-
-// Fetch Airbnb messages configuration.
-async function fetchMessages(cacheKey) {
-  try {
-    return await fetchJson(CONFIG_MESSAGES_PATH, cacheKey);
-  } catch {
-    return {};
-  }
-}
-
 function countLabel(stays) {
   const labels = stays.flatMap((stay) => stay.activities);
   const entries = labels.filter((label) => label === ENTRY_LABEL).length;
@@ -182,7 +159,7 @@ function renderTitle(stay) {
   return link;
 }
 
-function renderDay(prefix, stays) {
+function renderDay(prefix, stays, warningCount) {
   const list = document.getElementById(`${prefix}List`);
   const emptyState = document.getElementById(`${prefix}EmptyState`);
   const count = document.getElementById(`${prefix}Count`);
@@ -204,7 +181,7 @@ function renderDay(prefix, stays) {
   }
 
   list.hidden = stays.length === 0;
-  emptyState.hidden = stays.length > 0;
+  emptyState.hidden = stays.length > 0 || warningCount > 0;
   count.textContent = countLabel(stays);
 }
 
@@ -233,15 +210,6 @@ function mergeResults(results) {
   return [...stays.values()];
 }
 
-function showErrors(errorCount) {
-  const banner = document.getElementById('errorBanner');
-  banner.hidden = errorCount === 0;
-
-  if (errorCount > 0) {
-    banner.textContent = 'Não foi possível verificar alguns calendários.';
-  }
-}
-
 // Format stays for a specific day key.
 function formatDayStays(stays, dayKey, messageMap) {
   return stays
@@ -262,16 +230,25 @@ function filterStays(stays, group) {
 }
 
 async function loadToday(todayDateKey = dateKey()) {
-  const cacheKey = Date.now();
   const stayGroup = document.documentElement.dataset.stayGroup || '';
   const tomorrowDateKey = nextDateKey(todayDateKey);
+  const manifest = await calendarData.readManifest();
+  if (!calendarData.canUseSnapshot(manifest.generatedAt)) {
+    throw new Error('Dados atualizados indisponíveis');
+  }
+
+  const staleSourceIds = new Set(manifest.staleCalendars.map((calendar) => calendar?.id));
   const [calendars, messageMap] = await Promise.all([
-    fetchJson(`${STATIC_DATA_DIR}/calendars.json`, cacheKey),
-    fetchMessages(cacheKey)
+    calendarData.readIndex(),
+    calendarData.readMessages().catch(() => ({}))
   ]);
-  const results = await Promise.all(calendars.map(async (calendar) => {
+  const pageCalendars = filterStays(calendars, stayGroup);
+  const results = await Promise.all(pageCalendars.map(async (calendar) => {
     try {
-      const events = await fetchJson(`${STATIC_DATA_DIR}/${calendar.sourcePath}`, cacheKey);
+      if (staleSourceIds.has(calendar.id)) {
+        throw new Error('Dados atualizados indisponíveis');
+      }
+      const events = await calendarData.readSnapshot(calendar.sourcePath);
 
       return {
         error: false,
@@ -285,11 +262,19 @@ async function loadToday(todayDateKey = dateKey()) {
   }));
 
   const stays = mergeResults(results);
-  const pageStays = filterStays(stays, stayGroup);
+  const warnings = [];
+  if (calendarData.isStale(manifest.generatedAt)) {
+    warnings.push(`Última atualização: ${SYNC_LABEL_FORMATTER.format(manifest.generatedAt)} (desatualizado).`);
+  }
+  if (results.some((result) => result.error)) {
+    warnings.push('Não foi possível verificar alguns calendários.');
+  }
 
-  renderDay('today', formatDayStays(pageStays, 'today', messageMap));
-  renderDay('tomorrow', formatDayStays(pageStays, 'tomorrow', messageMap));
-  showErrors(results.filter((result) => result.error).length);
+  renderDay('today', formatDayStays(stays, 'today', messageMap), warnings.length);
+  renderDay('tomorrow', formatDayStays(stays, 'tomorrow', messageMap), warnings.length);
+  const banner = document.getElementById('errorBanner');
+  banner.hidden = warnings.length === 0;
+  banner.textContent = warnings.join(' ');
 }
 
 async function initToday() {
@@ -331,7 +316,7 @@ async function initToday() {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('DOMContentLoaded', initToday);
+  window.addEventListener('DOMContentLoaded', () => calendarData.startRefresh(initToday));
 }
 
 if (typeof module !== 'undefined') {

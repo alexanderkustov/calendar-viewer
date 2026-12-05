@@ -13,6 +13,7 @@ const CALENDARS = [
   },
   {
     name: "Antero A7 booking",
+    shortName: "Antero A7",
     url: "https://ical.booking.com/v1/export?t=1e498d5c-9764-48b7-9a24-c4a2bb122a81",
   },
   {
@@ -21,6 +22,7 @@ const CALENDARS = [
   },
   {
     name: "Raul Brandao 3",
+    shortName: "Raul 3",
     url: "https://www.airbnb.com/calendar/ical/1357204030957836095.ics?t=4a8279ab1e014db0bac53800abd50c89",
   },
   {
@@ -45,10 +47,12 @@ const CALENDARS = [
   },
   {
     name: "336 Paraiso",
+    shortName: "Paraiso 336",
     url: "https://www.airbnb.com/calendar/ical/1578004322904051113.ics?t=9d7253ba27e94560b1358ed2b73d174c",
   },
   {
     name: "Eulalia Casa Blanca",
+    shortName: "Casa Blanca",
     url: "https://www.airbnb.com/calendar/ical/1227650987862879407.ics?t=b7075d6ad7574d658c57351d3da09b85",
   },
   {

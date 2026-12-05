@@ -2,29 +2,34 @@ name: Refresh Calendars
 
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
+  workflow_call:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
-  group: refresh-calendars
-  cancel-in-progress: true
+  group: calendar-pages
+  cancel-in-progress: false
 
 jobs:
   refresh:
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: read
+    outputs:
+      artifact_name: ${{ steps.snapshot.outputs.artifact_name }}
+      snapshot_commit: ${{ steps.snapshot.outputs.commit }}
+      generated_at: ${{ steps.snapshot.outputs.generated_at }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,18 +39,29 @@ jobs:
       - name: Sync static calendar snapshots
         run: npm run sync:calendars
 
-      - name: Commit updated snapshots
+      - name: Commit and report snapshots
+        id: snapshot
         run: |
-          if git diff --quiet -- data; then
-            echo "No calendar changes to commit."
-            exit 0
+          git add -- data
+          if ! git diff --cached --quiet -- data; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update calendar snapshots"
+            git push origin "HEAD:$GITHUB_REF"
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          git commit -m "Update calendar snapshots"
-          git push
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          node <<'NODE'
+          const { appendFileSync } = require('node:fs');
+          const { generatedAt, calendarCount, staleCalendarCount } = require('./data/manifest.json');
+          const summary = `${calendarCount - staleCalendarCount}/${calendarCount} feeds refreshed at ${generatedAt}.`;
+          appendFileSync(process.env.GITHUB_OUTPUT, `generated_at=${generatedAt}\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+          if (staleCalendarCount > 0) {
+            console.log('::warning::' + summary);
+          }
+          NODE
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -57,6 +73,7 @@ jobs:
           cp favicon.png _site/
           cp style.css _site/
           cp main.js _site/
+          cp calendar-data.js _site/
           cp sw.js _site/
           cp manifest.webmanifest _site/
           cp today.js _site/
@@ -64,17 +81,57 @@ jobs:
           cp robots.txt _site/
           cp .nojekyll _site/
           cp -R data _site/
+          # Keep the aggregate stays feed out of the public artifact.
+          rm -f _site/data/stays.json
           cp -R albufeira _site/
           cp -R aljezur _site/
           cp -R mama _site/
           cp -R today _site/
           cp -R rafael _site/
+          node scripts/version-assets.js _site
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ steps.snapshot.outputs.artifact_name }}
           path: _site
+
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Verify snapshot is current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPSHOT_COMMIT: ${{ needs.refresh.outputs.snapshot_commit }}
+          GENERATED_AT: ${{ needs.refresh.outputs.generated_at }}
+          MAX_AGE_MINUTES: 75
+        run: |
+          # A deploy-only rerun can still have an older artifact.
+          current_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+          if [ "$current_commit" != "$SNAPSHOT_COMMIT" ]; then
+            echo "::error::The branch has advanced. Run Refresh Calendars to publish the current branch."
+            exit 1
+          fi
+
+          generated=$(date -u -d "$GENERATED_AT" +%s)
+          now=$(date -u +%s)
+          if [ "$((now - generated))" -gt "$((MAX_AGE_MINUTES * 60))" ]; then
+            echo "::error::The calendar snapshot has expired. Run Refresh Calendars to sync again."
+            exit 1
+          fi
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.refresh.outputs.artifact_name }}
