@@ -4,9 +4,10 @@ A lightweight vanilla JavaScript calendar timeline viewer published as a static 
 
 ## How it works
 
-- GitHub Actions runs `npm run sync:calendars` every 3 hours and deploys GitHub Pages in the same workflow.
+- GitHub Actions schedules `npm run sync:calendars` hourly and then deploys GitHub Pages.
 - `scripts/sync-static-data.js` fetches each remote iCal feed, converts it to `data/calendar-<id>.json`, and updates `data/calendars.json` plus `data/manifest.json`.
 - The browser only reads those generated JSON files.
+- Calendar requests bypass browser caches. A retiring service worker removes old offline copies.
 - `server.js` is only a tiny local preview server for `npm start`.
 
 ## Files
@@ -54,13 +55,15 @@ Then open:
 ## Refreshing data
 
 - Run `npm run sync:calendars` to refresh the committed snapshots manually.
-- The sync writes into a staged directory and swaps `data/` only after the full refresh succeeds.
-- If a source fails after retries, the previous snapshot is preserved and the failure is recorded in `data/manifest.json`.
-- The calendar shows time since the last snapshot and a minute-by-minute countdown to the next scheduled refresh (every 3 hours at :17 UTC). Publication may be delayed; open tabs check for new snapshots hourly.
+- The sync stages a new `data/` directory. Failed feeds are marked unavailable in the manifest and omitted from the published files.
+- Snapshots expire after 75 minutes. Visible tabs check for updates every minute and on return or reconnection.
+- GitHub schedules the source sync at :17 UTC each hour and may delay runs.
 
 ## Deploy
 
-GitHub Pages is deployed from the checked-in static files. The refresh workflow syncs `data/`, commits any changed snapshots, and deploys the site in the same run. The separate Pages workflow can still be triggered manually for a redeploy without syncing.
+Scheduled refreshes and manual deploys share one workflow. It syncs and commits snapshots, reports unavailable feeds, then publishes the artifact in a separate job.
+
+The workflow versions asset URLs by content. GitHub Pages controls cache headers for published files. The local preview sends `Cache-Control: no-store`.
 
 ## Notes
 

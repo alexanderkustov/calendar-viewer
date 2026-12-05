@@ -371,6 +371,11 @@ body {
   justify-content: center;
 }
 
+#loadMoreSentinel {
+  height: 1px;
+  width: 1px;
+}
+
 .empty-state {
   background: var(--surface2);
   border: 1px solid var(--border);
@@ -444,6 +449,10 @@ body {
   border: 1px solid #c2410c;
   border-radius: 12px;
   padding: 0.85rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   font-family: 'Jost', sans-serif;
   font-size: 0.78rem;
   line-height: 1.5;
@@ -451,6 +460,22 @@ body {
   margin-bottom: 1.5rem;
   letter-spacing: 0.02em;
   font-weight: 500;
+}
+
+.error-retry-btn {
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.4rem 0.8rem;
+  touch-action: manipulation;
+}
+
+.error-retry-btn:hover {
+  background: #ffedd5;
 }
 
 /* ── Month section ──────────────────────────────────────────────────────── */
@@ -1080,6 +1105,7 @@ body {
 
 .location-tab:focus-visible,
 .load-more-btn:focus-visible,
+.error-retry-btn:focus-visible,
 .cal-toggle:focus-visible,
 .booking-seg:focus-visible,
 .copy-checkouts-btn:focus-visible,
@@ -1211,6 +1237,11 @@ body {
 
   .load-more-btn {
     width: 100%;
+  }
+
+  .error-banner {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .month-section {

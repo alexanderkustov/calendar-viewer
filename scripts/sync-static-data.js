@@ -8,6 +8,7 @@ const DATA_DIR = path.join(__dirname, "..", "data");
 const FETCH_TIMEOUT_MS = 30_000;
 const FETCH_RETRIES = 2;
 const FETCH_RETRY_DELAY_MS = 1_500;
+const SOURCE_BATCH_SIZE = 4;
 const MANAGED_DATA_FILES = new Set(["calendars.json", "manifest.json"]);
 const CALENDAR_FILE_PATTERN = /^calendar-\d+\.(ics|json)$/;
 
@@ -37,14 +38,17 @@ function formatErrorMessage(error) {
 }
 
 async function fetchWithTimeout(targetUrl, timeoutMs = FETCH_TIMEOUT_MS, fetchCalendar = fetchUrl) {
+  const controller = new AbortController();
   let timeoutId;
 
   try {
     return await Promise.race([
-      fetchCalendar(targetUrl),
+      fetchCalendar(targetUrl, { signal: controller.signal }),
       new Promise((_, reject) => {
         timeoutId = setTimeout(() => {
-          reject(new Error(`Request timed out after ${timeoutMs}ms`));
+          const error = new Error(`Request timed out after ${timeoutMs}ms`);
+          reject(error);
+          controller.abort(error);
         }, timeoutMs);
       }),
     ]);
@@ -82,10 +86,9 @@ async function fetchWithRetry(
       }
 
       const reason = formatErrorMessage(error);
-      console.warn(
-        `Fetch attempt ${attempt} failed for ${label}; retrying in ${retryDelayMs}ms. ${reason}`
-      );
-      await sleep(retryDelayMs * attempt);
+      const delayMs = retryDelayMs * attempt;
+      console.warn(`Fetch attempt ${attempt} failed for ${label}; retrying in ${delayMs}ms. ${reason}`);
+      await sleep(delayMs);
     }
   }
 
@@ -118,6 +121,18 @@ function buildCalendarsIndex(calendars) {
   }));
 }
 
+function assertUniqueCalendarNames(calendars) {
+  const names = new Set();
+  // The daily view merges feeds by name, so duplicate names can hide a property.
+  for (const { name } of calendars) {
+    if (names.has(name)) {
+      throw new Error(`Duplicate calendar name: ${name}`);
+    }
+
+    names.add(name);
+  }
+}
+
 function buildManifest(calendars, staleCalendars = [], now = new Date()) {
   return {
     generatedAt: now.toISOString(),
@@ -131,24 +146,25 @@ async function writeCalendarSnapshotFile(targetPath, snapshotEvents) {
   await fs.writeFile(targetPath, `${JSON.stringify(snapshotEvents, null, 2)}\n`, "utf8");
 }
 
-async function restoreExistingCalendarSnapshot({ id, targetDir, existingDataDir }) {
-  const jsonFilename = `calendar-${id}.json`;
-  const replacementPath = path.join(targetDir, jsonFilename);
-  const existingJsonPath = path.join(existingDataDir, jsonFilename);
+async function syncCalendar(id, calendar, targetDir, fetchCalendar) {
+  const label = `[${id}] ${calendar.name}`;
+  console.log(`Fetching ${label}`);
+  let snapshot;
 
-  if (await pathExists(existingJsonPath)) {
-    await fs.copyFile(existingJsonPath, replacementPath);
-    return;
+  try {
+    // Invalid iCal is retried under the same budget as transport failures.
+    snapshot = await fetchWithRetry(calendar.url, {
+      fetchCalendar: async (url, options) => buildCalendarSnapshot(await fetchCalendar(url, options)),
+      label,
+    });
+  } catch (error) {
+    const reason = formatErrorMessage(error);
+    console.warn(`Failed to refresh ${label}. ${reason}`);
+    return { id, name: calendar.name, reason };
   }
 
-  const legacyIcsPath = path.join(existingDataDir, `calendar-${id}.ics`);
-  if (!(await pathExists(legacyIcsPath))) {
-    throw new Error("No previous snapshot available for fallback");
-  }
-
-  const legacyIcsData = await fs.readFile(legacyIcsPath, "utf8");
-  const legacySnapshot = buildCalendarSnapshot(legacyIcsData);
-  await writeCalendarSnapshotFile(replacementPath, legacySnapshot);
+  await writeCalendarSnapshotFile(path.join(targetDir, `calendar-${id}.json`), snapshot);
+  return null;
 }
 
 async function writeSnapshotSet(
@@ -159,30 +175,13 @@ async function writeSnapshotSet(
   await copyPreservedDataEntries(existingDataDir, targetDir);
   const staleCalendars = [];
 
-  for (const [id, calendar] of calendars.entries()) {
-    console.log(`Fetching [${id}] ${calendar.name}`);
-    try {
-      const icsData = await fetchWithRetry(calendar.url, {
-        timeoutMs: FETCH_TIMEOUT_MS,
-        retries: FETCH_RETRIES,
-        retryDelayMs: FETCH_RETRY_DELAY_MS,
-        fetchCalendar,
-        label: `[${id}] ${calendar.name}`,
-      });
-      const snapshot = buildCalendarSnapshot(icsData);
-      await writeCalendarSnapshotFile(path.join(targetDir, `calendar-${id}.json`), snapshot);
-    } catch (error) {
-      const reason = formatErrorMessage(error);
-      console.warn(
-        `Failed to refresh [${id}] ${calendar.name}; preserving previous snapshot. ${reason}`
-      );
-      await restoreExistingCalendarSnapshot({ id, targetDir, existingDataDir });
-      staleCalendars.push({
-        id,
-        name: calendar.name,
-        reason,
-      });
-    }
+  // Bound parallel requests to fit the workflow timeout.
+  for (let start = 0; start < calendars.length; start += SOURCE_BATCH_SIZE) {
+    const batch = calendars.slice(start, start + SOURCE_BATCH_SIZE);
+    const failures = await Promise.all(batch.map((calendar, offset) =>
+      syncCalendar(start + offset, calendar, targetDir, fetchCalendar)
+    ));
+    staleCalendars.push(...failures.filter(Boolean));
   }
 
   await fs.writeFile(
@@ -232,6 +231,8 @@ async function syncStaticData({
   fetchCalendar = fetchUrl,
   dataDir = DATA_DIR,
 } = {}) {
+  assertUniqueCalendarNames(calendars);
+
   const dataParentDir = path.dirname(dataDir);
   const stagedDir = buildSwapDirPath(dataDir, "staged");
 
@@ -241,7 +242,7 @@ async function syncStaticData({
   try {
     await writeSnapshotSet(stagedDir, { calendars, fetchCalendar, existingDataDir: dataDir });
     await replaceDataDirectory(stagedDir, dataDir);
-    console.log("Calendar snapshots are up to date.");
+    console.log("Calendar snapshot set generated.");
   } catch (error) {
     await fs.rm(stagedDir, { force: true, recursive: true });
     throw error;
@@ -260,6 +261,7 @@ module.exports = {
   FETCH_RETRIES,
   FETCH_RETRY_DELAY_MS,
   FETCH_TIMEOUT_MS,
+  assertUniqueCalendarNames,
   buildCalendarsIndex,
   buildManifest,
   copyPreservedDataEntries,
@@ -269,7 +271,6 @@ module.exports = {
   isManagedDataEntry,
   pathExists,
   replaceDataDirectory,
-  restoreExistingCalendarSnapshot,
   sleep,
   syncStaticData,
   writeCalendarSnapshotFile,

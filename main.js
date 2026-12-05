@@ -5,16 +5,11 @@ const INITIAL_VISIBLE_MONTHS = 2;
 const LOAD_MORE_MONTHS = 1;
 const MINUTE_MS = 60 * 1000;
 const MINUTES_PER_HOUR = 60;
-// Match the refresh workflow's "17 */3 * * *" UTC schedule.
-const SYNC_INTERVAL_HOURS = 3;
+const { SYNC_INTERVAL_HOURS, rootUrl: APP_ROOT_URL } = calendarData;
+// Match the refresh workflow's "17 * * * *" UTC schedule.
 const SYNC_MINUTE_UTC = 17;
-const SYNC_GRACE_MINUTES = 15;
-const SNAPSHOT_STALE_AFTER_MS = (SYNC_INTERVAL_HOURS * MINUTES_PER_HOUR + SYNC_GRACE_MINUTES) * MINUTE_MS;
-const AUTO_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const COPY_FEEDBACK_MS = 1800;
-const STATIC_DATA_DIR = 'data';
-const APP_ROOT = document.documentElement.dataset.appRoot || '.';
-const APP_ROOT_URL = new URL(APP_ROOT.endsWith('/') ? APP_ROOT : `${APP_ROOT}/`, window.location.href);
+const LOAD_MORE_ROOT_MARGIN = '400px 0px';
 const PAGE_LOCATION_ID = window.__CALENDAR_VIEWER_LOCATION__ || null;
 const LOCATION_ROUTES = [
   { id: 'albufeira', label: 'Albufeira', slug: '', tabGroup: 'main' },
@@ -94,9 +89,10 @@ let calStatus = new Array(CALENDARS_META.length).fill('idle');
 let visible = new Array(CALENDARS_META.length).fill(true); // toggle state
 let activeLocation = LOCATION_ROUTES[0]?.id || null;
 let visibleMonths = INITIAL_VISIBLE_MONTHS;
-let autoRefreshTimerId = null;
-let timingTimerId = null;
+let monthsToAnnounce = 0;
+let loadMoreObserver = null;
 let lastUpdateDetails = {};
+let renderedDay = null;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -132,7 +128,6 @@ function formatDuration(minutes) {
 function nextSyncAt(now) {
   const next = new Date(now);
   next.setUTCMinutes(SYNC_MINUTE_UTC, 0, 0);
-  next.setUTCHours(Math.floor(next.getUTCHours() / SYNC_INTERVAL_HOURS) * SYNC_INTERVAL_HOURS);
   if (next <= now) {
     next.setUTCHours(next.getUTCHours() + SYNC_INTERVAL_HOURS);
   }
@@ -188,10 +183,6 @@ function calendarsForLocation(locationId = activeLocation) {
   return CALENDARS_META
     .map((meta, idx) => ({ meta, idx }))
     .filter(({ meta }) => meta.location === locationId);
-}
-
-function assetUrl(relativePath) {
-  return new URL(relativePath, APP_ROOT_URL).toString();
 }
 
 function locationUrl(locationId) {
@@ -357,8 +348,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   renderControls();
   document.getElementById('loadMoreBtn')?.addEventListener('click', loadMoreMonths);
-  loadAll();
-  startAutoRefresh();
+  const refresh = startAutoRefresh();
+  document.getElementById('retryBtn')?.addEventListener('click', refresh);
 
   document.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) {
@@ -375,35 +366,6 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('resize', () => hideTip(true));
   window.addEventListener('scroll', () => hideTip(true), true);
 });
-
-/**
- * Returns whether the generated snapshot is older than the expected refresh
- * window.
- * @param {Date|null} generatedAt
- * @param {Date} [now=new Date()]
- * @returns {boolean}
- */
-function isSnapshotStale(generatedAt, now = new Date()) {
-  if (!(generatedAt instanceof Date) || Number.isNaN(generatedAt.getTime())) {
-    return true;
-  }
-
-  return now.getTime() - generatedAt.getTime() > SNAPSHOT_STALE_AFTER_MS;
-}
-
-/**
- * Fetches JSON from the provided URL.
- * @param {string} url
- * @returns {Promise<any>}
- */
-async function fetchJson(url) {
-  const response = await fetch(url, { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-
-  return response.json();
-}
 
 /**
  * Converts a serialized snapshot date value into a browser Date instance.
@@ -457,17 +419,27 @@ function hydrateSnapshotEvents(snapshotEvents) {
  * @returns {Promise<Array<{summary: string, start: Date, end: Date}>>}
  */
 async function loadSourceCalendar(sourceId) {
-  const cb = Date.now();
-  const snapshot = await fetchJson(assetUrl(`${STATIC_DATA_DIR}/calendar-${sourceId}.json?_cb=${cb}`));
+  const snapshot = await calendarData.readSnapshot(`calendar-${sourceId}.json`);
   return hydrateSnapshotEvents(snapshot);
 }
 
 async function loadAll() {
+  const syncManifest = await calendarData.readManifest().catch(() => null);
+  const lastSyncAt = syncManifest?.generatedAt || null;
+  const staleCalendars = syncManifest?.staleCalendars || [];
+  const snapshotIsStale = calendarData.isStale(lastSyncAt);
+  const today = startOfDay(new Date()).getTime();
+  const sameSnapshot = lastSyncAt?.getTime() === lastUpdateDetails.snapshotGeneratedAt?.getTime();
+
+  // Keep the current grid and keyboard focus when the published data is unchanged.
+  if (!snapshotIsStale && sameSnapshot && renderedDay === today) {
+    return;
+  }
+
   hideTip(true);
   setStatus('loading');
-  const syncManifest = await fetchSyncManifest();
-  const lastSyncAt = syncManifest?.generatedAt || null;
   const activeCalendars = calendarsForLocation(activeLocation);
+  const staleSourceIds = new Set(staleCalendars.map((calendar) => calendar?.id));
   calData = new Array(CALENDARS_META.length).fill(null);
   calStatus = new Array(CALENDARS_META.length).fill('idle');
   activeCalendars.forEach(({ idx }) => {
@@ -485,6 +457,10 @@ async function loadAll() {
         return;
       }
 
+      if (snapshotIsStale || meta.sources.some((id) => staleSourceIds.has(id))) {
+        throw new Error('Dados atualizados indisponíveis');
+      }
+
       const allEvents = [];
       for (const sourceId of meta.sources) {
         allEvents.push(...await loadSourceCalendar(sourceId));
@@ -500,19 +476,27 @@ async function loadAll() {
 
   if (errors.length) {
     const banner = document.getElementById('errorBanner');
+    const message = 'Não foi possível carregar alguns calendários. ' + errors.join(' | ');
+    const errorMessage = document.getElementById('errorMessage');
+    if (errorMessage) {
+      errorMessage.textContent = message;
+    } else {
+      banner.textContent = message;
+    }
     banner.hidden = false;
-    banner.textContent = 'Não foi possível carregar alguns calendários. Atualize a página dentro de alguns minutos. ' + errors.join(' | ');
   } else {
     document.getElementById('errorBanner').hidden = true;
   }
 
   setStatus('done');
+  renderedDay = errors.length ? null : today;
   lastUpdateDetails = {
     snapshotGeneratedAt: lastSyncAt,
-    staleCalendars: syncManifest?.staleCalendars || []
+    staleCalendars
   };
   updateLastUpdatedLabel(lastUpdateDetails);
   renderCalendar();
+  enableInfiniteScroll();
 }
 
 function setStatus(state) {
@@ -524,26 +508,6 @@ function setCalStatus(idx, state) {
   renderControls();
 }
 
-async function fetchSyncManifest() {
-  try {
-    const cb = Date.now();
-    const response = await fetch(assetUrl(`${STATIC_DATA_DIR}/manifest.json?_cb=${cb}`), { cache: 'no-store' });
-    if (!response.ok) return null;
-    const manifest = await response.json();
-    const generatedAt = manifest?.generatedAt ? new Date(manifest.generatedAt) : null;
-
-    return {
-      generatedAt:
-        generatedAt instanceof Date && !Number.isNaN(generatedAt.getTime())
-          ? generatedAt
-          : null,
-      staleCalendars: Array.isArray(manifest?.staleCalendars) ? manifest.staleCalendars : []
-    };
-  } catch {
-    return null;
-  }
-}
-
 function updateLastUpdatedLabel({
   snapshotGeneratedAt = null,
   staleCalendars = [],
@@ -553,17 +517,17 @@ function updateLastUpdatedLabel({
   if (!label) return;
 
   const staleCount = Array.isArray(staleCalendars) ? staleCalendars.length : 0;
-  const preservedSuffix = staleCount ? ` • ${staleCount} preservados` : '';
+  const unavailableSuffix = staleCount ? ` • ${staleCount} ${staleCount === 1 ? 'indisponível' : 'indisponíveis'}` : '';
   const titleParts = [];
-  const snapshotIsStale = isSnapshotStale(snapshotGeneratedAt, now);
+  const snapshotIsStale = calendarData.isStale(snapshotGeneratedAt, now);
 
   if (snapshotGeneratedAt instanceof Date && !Number.isNaN(snapshotGeneratedAt.getTime())) {
     const elapsed = Math.max(0, Math.floor((now - snapshotGeneratedAt) / MINUTE_MS));
     const lastUpdate = elapsed ? `há ${formatDuration(elapsed)}` : 'agora';
-    label.textContent = `Última atualização: ${lastUpdate}${snapshotIsStale ? ' (desatualizado)' : ''}${preservedSuffix}`;
+    label.textContent = `Última atualização: ${lastUpdate}${snapshotIsStale ? ' (desatualizado)' : ''}${unavailableSuffix}`;
     titleParts.push(`Última atualização do snapshot: ${formatTimestamp(snapshotGeneratedAt)}`);
   } else {
-    label.textContent = staleCount ? `Última atualização: desconhecida${preservedSuffix}` : 'Última atualização: desconhecida';
+    label.textContent = `Última atualização: desconhecida${unavailableSuffix}`;
   }
 
   const nextUpdate = nextSyncAt(now);
@@ -579,37 +543,26 @@ function updateLastUpdatedLabel({
     const staleNames = staleCalendars
       .map((calendar) => calendar?.name || `Fonte ${calendar?.id ?? '?'}`)
       .join(', ');
-    titleParts.push(`Fontes preservadas no snapshot: ${staleNames}`);
+    titleParts.push(`Fontes indisponíveis: ${staleNames}`);
   }
 
   label.title = titleParts.join(' ');
 }
 
-/**
- * Starts an hourly background refresh so an open tab can pick up newer
- * generated snapshots without a full page reload.
- * @returns {void}
- */
 function startAutoRefresh() {
-  if (autoRefreshTimerId) {
-    window.clearInterval(autoRefreshTimerId);
-  }
-  if (timingTimerId) {
-    window.clearInterval(timingTimerId);
-  }
-
-  timingTimerId = window.setInterval(() => {
+  window.setInterval(() => {
     updateLastUpdatedLabel(lastUpdateDetails);
   }, MINUTE_MS);
 
-  autoRefreshTimerId = window.setInterval(() => {
-    loadAll().catch((error) => {
-      console.error('A atualização automática falhou:', error);
-    });
-  }, AUTO_REFRESH_INTERVAL_MS);
+  return calendarData.startRefresh(loadAll);
 }
 
 function renderControls() {
+  const pageTitle = document.getElementById('pageTitle');
+  if (pageTitle) {
+    pageTitle.textContent = `Calendário de estadias — ${activeLocationLabel()}`;
+  }
+
   renderTabs();
   renderToggles();
 }
@@ -721,21 +674,42 @@ function updateViewStatus(calendarCount, monthCount = 0) {
 
   if (!calendarCount) {
     status.textContent = 'Nenhum calendário visível.';
+    monthsToAnnounce = 0;
     return;
   }
 
-  status.textContent = `${calendarCount} ${calendarCount === 1 ? 'calendário visível' : 'calendários visíveis'} em ${monthCount} ${monthCount === 1 ? 'mês' : 'meses'}.`;
+  const visibleStatus = `${calendarCount} ${calendarCount === 1 ? 'calendário visível' : 'calendários visíveis'} em ${monthCount} ${monthCount === 1 ? 'mês' : 'meses'}.`;
+  const loadedStatus = monthsToAnnounce
+    ? ` Mais ${monthsToAnnounce} ${monthsToAnnounce === 1 ? 'mês carregado' : 'meses carregados'}.`
+    : '';
+  status.textContent = visibleStatus + loadedStatus;
+  monthsToAnnounce = 0;
 }
 
 function loadMoreMonths() {
+  monthsToAnnounce = LOAD_MORE_MONTHS;
   visibleMonths += LOAD_MORE_MONTHS;
   renderCalendar();
+}
+
+function enableInfiniteScroll() {
+  const sentinel = document.getElementById('loadMoreSentinel');
+  if (!sentinel || loadMoreObserver || !('IntersectionObserver' in window)) return;
+
+  loadMoreObserver = new IntersectionObserver((entries) => {
+    const loadMoreBtn = document.getElementById('loadMoreBtn');
+    if (loadMoreBtn?.style.display === 'none') return;
+    if (entries.some((entry) => entry.isIntersecting)) loadMoreMonths();
+  }, { rootMargin: LOAD_MORE_ROOT_MARGIN });
+
+  loadMoreObserver.observe(sentinel);
 }
 
 function syncLoadMoreButton(rangeEnd, hardLimit) {
   const btn = document.getElementById('loadMoreBtn');
   if (!btn) return;
-  btn.style.display = rangeEnd < hardLimit ? 'inline-flex' : 'none';
+  const canLoadMore = visibleCalendarsForLocation().length > 0 && rangeEnd < hardLimit;
+  btn.style.display = canLoadMore ? 'inline-flex' : 'none';
 }
 
 function addDayBadge(cell, className, text) {
@@ -1078,6 +1052,7 @@ function attachTooltipHandlers(target, ev, ci, { keyboardAccessible = false } = 
   if (keyboardAccessible) {
     const propertyName = CALENDARS_META[ci]?.name || 'Calendário';
     target.setAttribute('aria-label', `${propertyName}: ${bookingTitle(ev)}. Entrada ${fmtFull(ev.start)}, saída ${fmtFull(ev.end)}, ${nightsLabel(bookingNights(ev))}.`);
+    target.setAttribute('aria-describedby', tooltip.id);
     target.addEventListener('focus', () => {
       window.requestAnimationFrame(() => {
         if (document.activeElement === target && tooltip.dataset.pinned !== 'true') {

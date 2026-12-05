@@ -57,6 +57,7 @@ function mimeForFile(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".css") return "text/css; charset=utf-8";
   if (ext === ".js") return "application/javascript; charset=utf-8";
+  if (ext === ".webmanifest") return "application/manifest+json; charset=utf-8";
   if (ext === ".json") return "application/json; charset=utf-8";
   if (ext === ".png") return "image/png";
   if (ext === ".txt") return "text/plain; charset=utf-8";
@@ -72,6 +73,7 @@ const server = http.createServer((req, res) => {
   const rawPathname = requestUrl.pathname || "/";
   const pathname = normalizePathname(rawPathname);
 
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "X-Robots-Tag",
     "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, max-image-preview:none, max-snippet:0, max-video-preview:0"
@@ -109,6 +111,9 @@ const server = http.createServer((req, res) => {
     "/favicon.png": "favicon.png",
     "/style.css": "style.css",
     "/main.js": "main.js",
+    "/calendar-data.js": "calendar-data.js",
+    "/sw.js": "sw.js",
+    "/manifest.webmanifest": "manifest.webmanifest",
     "/today.js": "today.js",
     "/airbnb-messages.json": "airbnb-messages.json",
     "/robots.txt": "robots.txt",

@@ -3,14 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Calendário de estadias por propriedade, com reservas e próximas saídas.">
 <meta name="theme-color" content="#F9F9F9">
-<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, max-image-preview:none, max-snippet:0, max-video-preview:0">
-<meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, max-image-preview:none, max-snippet:0, max-video-preview:0">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'">
 <title>Calendário de Estadias</title>
 <link rel="icon" type="image/png" href="./favicon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&amp;family=Jost:wght@300;400;500&amp;display=swap">
+<link rel="apple-touch-icon" href="./favicon.png">
+<link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -19,7 +21,7 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="status-bar" id="statusBar">
+    <div class="status-bar" id="statusBar" role="region" aria-label="Controlos e estado do calendário">
       <nav class="location-tabs" id="locationTabs" aria-label="Localização"></nav>
       <div class="toggle-group" id="toggleGroup" role="group" aria-label="Propriedades visíveis"></div>
       <p class="last-updated" id="lastUpdated" aria-live="polite">Última atualização: —</p>
@@ -28,20 +30,24 @@
 </header>
 
 <main class="main" id="mainContent" tabindex="-1">
-  <h1 class="sr-only">Calendário de estadias — Albufeira</h1>
-  <div class="loading-msg" id="loadingMsg" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span>A carregar calendários…</span></div>
-  <div class="error-banner" id="errorBanner" role="alert" hidden></div>
+  <h1 class="sr-only" id="pageTitle">Calendário de estadias — Albufeira</h1>
+  <noscript><p class="empty-state">Ative o JavaScript para consultar os calendários.</p></noscript>
+  <div class="loading-msg" id="loadingMsg" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>A carregar calendários…</span></div>
+  <div class="error-banner" id="errorBanner" role="alert" hidden>
+    <span id="errorMessage"></span>
+    <button class="error-retry-btn" id="retryBtn" type="button">Tentar novamente</button>
+  </div>
   <p class="sr-only" id="viewStatus" aria-live="polite"></p>
   <div id="calendarContainer"></div>
   <div class="calendar-actions">
     <button class="load-more-btn" id="loadMoreBtn" type="button">Carregar mais meses</button>
+    <div id="loadMoreSentinel" aria-hidden="true"></div>
   </div>
 </main>
 
 <div class="tooltip" id="tooltip" role="tooltip" aria-hidden="true"></div>
 
-<!-- Password modal removed -->
-
-<script src="./main.js"></script>
+<script src="./calendar-data.js" defer></script>
+<script src="./main.js" defer></script>
 </body>
 </html>
