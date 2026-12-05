@@ -427,12 +427,13 @@ async function loadAll() {
   const syncManifest = await calendarData.readManifest().catch(() => null);
   const lastSyncAt = syncManifest?.generatedAt || null;
   const staleCalendars = syncManifest?.staleCalendars || [];
-  const snapshotIsStale = calendarData.isStale(lastSyncAt);
+  const usableSnapshot = calendarData.canUseSnapshot(lastSyncAt);
   const today = startOfDay(new Date()).getTime();
   const sameSnapshot = lastSyncAt?.getTime() === lastUpdateDetails.snapshotGeneratedAt?.getTime();
 
   // Keep the current grid and keyboard focus when the published data is unchanged.
-  if (!snapshotIsStale && sameSnapshot && renderedDay === today) {
+  if (usableSnapshot && sameSnapshot && renderedDay === today) {
+    updateLastUpdatedLabel(lastUpdateDetails);
     return;
   }
 
@@ -457,7 +458,7 @@ async function loadAll() {
         return;
       }
 
-      if (snapshotIsStale || meta.sources.some((id) => staleSourceIds.has(id))) {
+      if (!usableSnapshot || meta.sources.some((id) => staleSourceIds.has(id))) {
         throw new Error('Dados atualizados indisponíveis');
       }
 

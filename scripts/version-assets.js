@@ -4,6 +4,8 @@ const path = require('node:path');
 
 const ASSETS = new Set(['calendar-data.js', 'main.js', 'today.js', 'style.css', 'favicon.png', 'manifest.webmanifest']);
 const ASSET_LINK = /(\b(?:src|href)="(?:\.\.?\/)+)([^/"?]+)(?:\?v=[\da-f]+)?"/g;
+const APP_HTML = /<html\b[^>]*\bdata-app-root="[^"]*"[^>]*>/i;
+const PUBLISHED_POLICY = 'data-snapshot-policy="published"';
 const siteDir = process.argv[2];
 
 async function versionAssets() {
@@ -26,7 +28,15 @@ async function versionAssets() {
 
       return prefix + asset + '?v=' + versions.get(asset) + '"';
     });
-    await fs.writeFile(filename, versioned);
+    // Only the staged Pages HTML opts into displaying stale snapshots.
+    const published = versioned.replace(APP_HTML, (tag) => {
+      if (tag.includes(PUBLISHED_POLICY)) {
+        return tag;
+      }
+
+      return tag.slice(0, -1) + ' ' + PUBLISHED_POLICY + '>';
+    });
+    await fs.writeFile(filename, published);
   }
 }
 

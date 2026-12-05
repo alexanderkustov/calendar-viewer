@@ -56,7 +56,7 @@ Then open:
 
 - Run `npm run sync:calendars` to refresh the committed snapshots manually.
 - The sync stages a new `data/` directory. Failed feeds are marked unavailable in the manifest and omitted from the published files.
-- Snapshots expire after 75 minutes. Visible tabs check for updates every minute and on return or reconnection.
+- Pages labels snapshots older than 75 minutes as stale. Visible tabs check for updates every minute and on return or reconnection.
 - GitHub schedules the source sync at :17 UTC each hour and may delay runs.
 
 ## Deploy

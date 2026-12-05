@@ -4,14 +4,14 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadMain() {
+function loadMain(dataset = {}) {
   const label = {};
   const intervals = [];
   const context = vm.createContext({
     URL,
     console,
     document: {
-      documentElement: { dataset: {} },
+      documentElement: { dataset },
       getElementById: () => label
     },
     window: {
@@ -110,4 +110,34 @@ test('timeline hides unavailable sources and expired snapshots', async () => {
   assert.deepEqual(requested, ['/data/manifest.json']);
   assert.equal(vm.runInContext('calStatus[1]', context), 'error');
   assert.match(label.textContent, /desatualizado/);
+});
+
+test('Pages timeline keeps available feeds visible during a delayed refresh', async () => {
+  const { context, label } = loadMain({ snapshotPolicy: 'published' });
+  const generatedAt = new Date(Date.now() - 5 * 60 * 60_000).toISOString();
+  const manifest = { generatedAt, staleCalendars: [{ id: 0 }] };
+  const requested = [];
+  context.AbortSignal = AbortSignal;
+  context.fetch = async (url) => {
+    requested.push(url.pathname);
+    const contents = url.pathname.endsWith('/manifest.json') ? manifest : [];
+    return { ok: true, url: url.href, json: async () => contents };
+  };
+
+  vm.runInContext(`
+    hideTip = renderControls = renderCalendar = enableInfiniteScroll = () => {};
+  `, context);
+  await vm.runInContext('loadAll()', context);
+
+  assert.equal(vm.runInContext('calStatus[0]', context), 'error');
+  assert.equal(vm.runInContext('calStatus[1]', context), 'loaded');
+  assert.ok(!requested.includes('/data/calendar-0.json'));
+  assert.match(label.textContent, /desatualizado/);
+
+  manifest.generatedAt = null;
+  requested.length = 0;
+  await vm.runInContext('loadAll()', context);
+
+  assert.deepEqual(requested, ['/data/manifest.json']);
+  assert.equal(vm.runInContext('calStatus[1]', context), 'error');
 });

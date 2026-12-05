@@ -20,6 +20,11 @@ const DATE_LABEL_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   year: 'numeric',
   timeZone: APP_TIME_ZONE
 });
+const SYNC_LABEL_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: APP_TIME_ZONE
+});
 
 function dateKey(date = new Date()) {
   const parts = Object.fromEntries(
@@ -154,7 +159,7 @@ function renderTitle(stay) {
   return link;
 }
 
-function renderDay(prefix, stays, errorCount) {
+function renderDay(prefix, stays, warningCount) {
   const list = document.getElementById(`${prefix}List`);
   const emptyState = document.getElementById(`${prefix}EmptyState`);
   const count = document.getElementById(`${prefix}Count`);
@@ -176,7 +181,7 @@ function renderDay(prefix, stays, errorCount) {
   }
 
   list.hidden = stays.length === 0;
-  emptyState.hidden = stays.length > 0 || errorCount > 0;
+  emptyState.hidden = stays.length > 0 || warningCount > 0;
   count.textContent = countLabel(stays);
 }
 
@@ -205,15 +210,6 @@ function mergeResults(results) {
   return [...stays.values()];
 }
 
-function showErrors(errorCount) {
-  const banner = document.getElementById('errorBanner');
-  banner.hidden = errorCount === 0;
-
-  if (errorCount > 0) {
-    banner.textContent = 'Não foi possível verificar alguns calendários.';
-  }
-}
-
 // Format stays for a specific day key.
 function formatDayStays(stays, dayKey, messageMap) {
   return stays
@@ -237,7 +233,7 @@ async function loadToday(todayDateKey = dateKey()) {
   const stayGroup = document.documentElement.dataset.stayGroup || '';
   const tomorrowDateKey = nextDateKey(todayDateKey);
   const manifest = await calendarData.readManifest();
-  if (calendarData.isStale(manifest.generatedAt)) {
+  if (!calendarData.canUseSnapshot(manifest.generatedAt)) {
     throw new Error('Dados atualizados indisponíveis');
   }
 
@@ -266,11 +262,19 @@ async function loadToday(todayDateKey = dateKey()) {
   }));
 
   const stays = mergeResults(results);
-  const errorCount = results.filter((result) => result.error).length;
+  const warnings = [];
+  if (calendarData.isStale(manifest.generatedAt)) {
+    warnings.push(`Última atualização: ${SYNC_LABEL_FORMATTER.format(manifest.generatedAt)} (desatualizado).`);
+  }
+  if (results.some((result) => result.error)) {
+    warnings.push('Não foi possível verificar alguns calendários.');
+  }
 
-  renderDay('today', formatDayStays(stays, 'today', messageMap), errorCount);
-  renderDay('tomorrow', formatDayStays(stays, 'tomorrow', messageMap), errorCount);
-  showErrors(errorCount);
+  renderDay('today', formatDayStays(stays, 'today', messageMap), warnings.length);
+  renderDay('tomorrow', formatDayStays(stays, 'tomorrow', messageMap), warnings.length);
+  const banner = document.getElementById('errorBanner');
+  banner.hidden = warnings.length === 0;
+  banner.textContent = warnings.join(' ');
 }
 
 async function initToday() {

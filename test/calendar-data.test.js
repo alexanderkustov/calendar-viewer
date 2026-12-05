@@ -4,12 +4,12 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadData(fetch, serviceWorker) {
+function loadData(fetch, serviceWorker, dataset = {}) {
   const windowEvents = new Map();
   const documentEvents = new Map();
   const document = {
     hidden: false,
-    documentElement: { dataset: { appRoot: '..' } },
+    documentElement: { dataset: { appRoot: '..', ...dataset } },
     addEventListener: (name, callback) => documentEvents.set(name, callback)
   };
   const timers = new Map();
@@ -141,4 +141,46 @@ test('daily view clears activity when the last snapshot expires', async () => {
   assert.deepEqual(requested, ['/project/data/manifest.json']);
   assert.equal(elements.get('todayEmptyState').hidden, true);
   assert.match(elements.get('errorBanner').textContent, /Não foi possível carregar/);
+});
+
+test('Pages daily view shows published activity and warns when it is stale', async () => {
+  const manifest = {
+    generatedAt: new Date(Date.now() - 5 * 60 * 60_000).toISOString(),
+    staleCalendars: []
+  };
+  const { context, document } = loadData(async (url) => {
+    const payloads = {
+      '/project/data/manifest.json': manifest,
+      '/project/data/calendars.json': [
+        { id: 0, name: 'Raul 1', sourcePath: 'calendar-0.json' }
+      ],
+      '/project/airbnb-messages.json': {},
+      '/project/data/calendar-0.json': [
+        { end: { type: 'date', value: vm.runInContext('dateKey()', context) } }
+      ]
+    };
+    return { ok: true, url: url.href, json: async () => payloads[url.pathname] };
+  }, undefined, { snapshotPolicy: 'published' });
+  const elements = new Map();
+  document.createElement = () => ({ appendChild() {} });
+  document.getElementById = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, document.createElement());
+    }
+    return elements.get(id);
+  };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../today.js'), 'utf8'), context);
+
+  await vm.runInContext('initToday()', context);
+  assert.equal(elements.get('todayCount').textContent, '1 saída');
+  assert.equal(elements.get('todayList').hidden, false);
+  assert.equal(elements.get('tomorrowEmptyState').hidden, true);
+  assert.equal(elements.get('errorBanner').hidden, false);
+  assert.match(elements.get('errorBanner').textContent, /desatualizado/);
+
+  manifest.generatedAt = new Date().toISOString();
+  await vm.runInContext('initToday()', context);
+
+  assert.equal(elements.get('errorBanner').hidden, true);
+  assert.equal(elements.get('tomorrowEmptyState').hidden, false);
 });

@@ -69,8 +69,8 @@ test('staged asset URLs change with the asset content on root and nested pages',
   const nested = path.join(siteDir, 'mama/1/index.html');
   await fs.mkdir(path.dirname(nested), { recursive: true });
   await fs.writeFile(asset, 'first version');
-  await fs.writeFile(index, '<script src="./main.js"></script>');
-  await fs.writeFile(nested, '<script src="../../main.js"></script>');
+  await fs.writeFile(index, '<html data-app-root="."><script src="./main.js"></script></html>');
+  await fs.writeFile(nested, '<html data-app-root="../.."><script src="../../main.js"></script></html>');
 
   const versionAssets = () => execFileSync(process.execPath, [
     path.join(PROJECT_DIR, 'scripts/version-assets.js'), siteDir
@@ -81,8 +81,12 @@ test('staged asset URLs change with the asset content on root and nested pages',
   const nestedUrl = await fs.readFile(nested, 'utf8');
   const [, version] = rootUrl.match(/main\.js\?v=([\da-f]+)"/);
   assert.ok(nestedUrl.includes(`../../main.js?v=${version}"`));
+  assert.match(rootUrl, /data-snapshot-policy="published"/);
+  assert.match(nestedUrl, /data-snapshot-policy="published"/);
 
   await fs.writeFile(asset, 'second version');
   versionAssets();
-  assert.notEqual(await fs.readFile(index, 'utf8'), rootUrl);
+  const updated = await fs.readFile(index, 'utf8');
+  assert.notEqual(updated, rootUrl);
+  assert.equal(updated.match(/data-snapshot-policy="published"/g).length, 1);
 });

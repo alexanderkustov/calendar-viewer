@@ -7,6 +7,7 @@ const calendarData = (() => {
   const REQUEST_TIMEOUT_MS = 15_000;
   const STATIC_DATA_DIR = 'data';
   const appRoot = document.documentElement.dataset.appRoot || '.';
+  const publishedSnapshots = document.documentElement.dataset.snapshotPolicy === 'published';
   const rootUrl = new URL(appRoot.endsWith('/') ? appRoot : appRoot + '/', window.location.href);
 
   async function readJson(relativePath) {
@@ -40,6 +41,11 @@ const calendarData = (() => {
 
   function isStale(generatedAt, now = new Date()) {
     return !generatedAt || now.getTime() - generatedAt.getTime() > MAX_SNAPSHOT_AGE_MS;
+  }
+
+  // Pages schedules can slip, so keep the last published snapshot visible.
+  function canUseSnapshot(generatedAt) {
+    return Boolean(generatedAt) && (publishedSnapshots || !isStale(generatedAt));
   }
 
   function readSnapshot(filename) {
@@ -103,6 +109,7 @@ const calendarData = (() => {
     rootUrl,
     SYNC_INTERVAL_HOURS,
     isStale,
+    canUseSnapshot,
     readManifest,
     readSnapshot,
     readIndex,
