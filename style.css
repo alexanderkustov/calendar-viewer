@@ -1202,6 +1202,26 @@ body {
     --grid-date-col: 48px;
     --calendar-col-min: 144px;
     --touch-target: 44px;
+    --booking-badge-size: 20px;
+  }
+
+  /* Fit three properties on common phone widths. */
+  .compact-calendar {
+    --calendar-col-min: 88px;
+  }
+
+  .compact-calendar :is(.dow-header, .booking-row, .occupancy-row) {
+    min-width: calc(var(--grid-date-col) + var(--cal-count, 3) * var(--calendar-col-min));
+  }
+
+  .compact-calendar .cal-header-cell.is-calendar {
+    gap: 0.25rem;
+    padding-inline: 0.4rem;
+  }
+
+  /* Leave space for the check-in badge. */
+  .compact-calendar :is(.seg-start, .seg-only) {
+    padding-inline: 0.3rem var(--booking-badge-size);
   }
 
   .topbar,
@@ -1282,8 +1302,8 @@ body {
   }
 
   .ci-badge {
-    width: 20px;
-    height: 20px;
+    width: var(--booking-badge-size);
+    height: var(--booking-badge-size);
     font-size: 0.7rem;
   }
 
