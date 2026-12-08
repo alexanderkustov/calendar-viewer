@@ -57,7 +57,7 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-06-05"
+      "value": "2027-06-06"
     },
     "end": {
       "type": "date",
@@ -193,7 +193,7 @@
     },
     "end": {
       "type": "date",
-      "value": "2027-12-08"
+      "value": "2027-12-09"
     },
     "summary": "Airbnb (Not available)"
   }
