@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "start": {
+      "type": "date",
+      "value": "2027-06-30"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-07-05"
+    },
+    "summary": "CLOSED - Not available"
+  }
+]
