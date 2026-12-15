@@ -6,20 +6,9 @@
     },
     "end": {
       "type": "date",
-      "value": "2026-12-16"
+      "value": "2026-12-18"
     },
     "summary": "Reserved"
-  },
-  {
-    "start": {
-      "type": "date",
-      "value": "2026-12-16"
-    },
-    "end": {
-      "type": "date",
-      "value": "2026-12-31"
-    },
-    "summary": "Airbnb (Not available)"
   },
   {
     "start": {
@@ -35,17 +24,6 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-02-01"
-    },
-    "end": {
-      "type": "date",
-      "value": "2027-05-01"
-    },
-    "summary": "Airbnb (Not available)"
-  },
-  {
-    "start": {
-      "type": "date",
       "value": "2027-06-01"
     },
     "end": {
@@ -57,11 +35,11 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-12-09"
+      "value": "2027-12-10"
     },
     "end": {
       "type": "date",
-      "value": "2027-12-15"
+      "value": "2027-12-16"
     },
     "summary": "Airbnb (Not available)"
   }

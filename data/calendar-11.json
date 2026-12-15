@@ -39,7 +39,18 @@
     },
     "end": {
       "type": "date",
-      "value": "2027-12-15"
+      "value": "2027-09-10"
+    },
+    "summary": "Airbnb (Not available)"
+  },
+  {
+    "start": {
+      "type": "date",
+      "value": "2027-09-11"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-12-16"
     },
     "summary": "Airbnb (Not available)"
   }
