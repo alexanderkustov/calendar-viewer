@@ -68,17 +68,6 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-03-15"
-    },
-    "end": {
-      "type": "date",
-      "value": "2027-03-18"
-    },
-    "summary": "Airbnb (Not available)"
-  },
-  {
-    "start": {
-      "type": "date",
       "value": "2027-03-18"
     },
     "end": {
@@ -86,17 +75,6 @@
       "value": "2027-03-21"
     },
     "summary": "Reserved"
-  },
-  {
-    "start": {
-      "type": "date",
-      "value": "2027-03-21"
-    },
-    "end": {
-      "type": "date",
-      "value": "2027-04-01"
-    },
-    "summary": "Airbnb (Not available)"
   },
   {
     "start": {
@@ -112,11 +90,11 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-04-04"
+      "value": "2027-08-01"
     },
     "end": {
       "type": "date",
-      "value": "2027-12-16"
+      "value": "2027-12-17"
     },
     "summary": "Airbnb (Not available)"
   }
