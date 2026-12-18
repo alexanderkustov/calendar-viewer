@@ -20,5 +20,16 @@
       "value": "2027-03-01"
     },
     "summary": "Reserved"
+  },
+  {
+    "start": {
+      "type": "date",
+      "value": "2028-12-17"
+    },
+    "end": {
+      "type": "date",
+      "value": "2028-12-18"
+    },
+    "summary": "Airbnb (Not available)"
   }
 ]
