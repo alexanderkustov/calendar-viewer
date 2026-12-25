@@ -24,6 +24,17 @@
   {
     "start": {
       "type": "date",
+      "value": "2027-01-02"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-01-31"
+    },
+    "summary": "Reserved"
+  },
+  {
+    "start": {
+      "type": "date",
       "value": "2027-02-04"
     },
     "end": {
