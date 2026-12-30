@@ -24,11 +24,44 @@
   {
     "start": {
       "type": "date",
+      "value": "2027-01-18"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-01-31"
+    },
+    "summary": "Reserved"
+  },
+  {
+    "start": {
+      "type": "date",
+      "value": "2027-01-31"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-02-21"
+    },
+    "summary": "Reserved"
+  },
+  {
+    "start": {
+      "type": "date",
       "value": "2027-02-21"
     },
     "end": {
       "type": "date",
       "value": "2027-02-27"
+    },
+    "summary": "Reserved"
+  },
+  {
+    "start": {
+      "type": "date",
+      "value": "2027-03-08"
+    },
+    "end": {
+      "type": "date",
+      "value": "2027-03-16"
     },
     "summary": "Reserved"
   },
