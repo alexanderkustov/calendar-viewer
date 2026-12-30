@@ -2,11 +2,11 @@
   {
     "start": {
       "type": "date",
-      "value": "2027-12-29"
+      "value": "2027-12-30"
     },
     "end": {
       "type": "date",
-      "value": "2027-12-30"
+      "value": "2027-12-31"
     },
     "summary": "Airbnb (Not available)"
   }
